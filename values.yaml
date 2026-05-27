@@ -1,0 +1,262 @@
+global:
+  nameOverride: ""
+  fullnameOverride: ""
+  commonLabels: {}
+
+instance:
+  name: central
+  namespace: argocd-central
+
+externalSecrets:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: default
+
+repoTemplates:
+  # A repo template is a reusable blueprint for Argo CD repository secrets.
+  # Each repo registration references exactly one template by name.
+  #
+  # Fields:
+  # - refreshInterval: optional override for ExternalSecret refresh interval.
+  # - secretStoreRef: optional override of externalSecrets.secretStoreRef.
+  # - secretData: static key/value pairs written into the Argo CD repository secret.
+  # - remoteRefs: External Secrets mappings that pull credential values from your secret store.
+  #
+  # How to use this:
+  # 1. Define the shared auth pattern once under repoTemplates.
+  # 2. Point each repoRegistrations.<name>.template at one of these template names.
+  # 3. Override only the pieces that differ for a specific repository.
+  #
+  # Example:
+  # repoRegistrations:
+  #   corpPlatformApps:
+  #     url: https://gitlab.corp.example.com/platform/apps.git
+  #     template: gitlabHttps
+  #
+  # Inheritance:
+  # - secretStoreRef starts with externalSecrets.secretStoreRef
+  # - secretStoreRef: {} means "do not override the global setting"
+  # - secretData is merged with repo-level secretData winning on key conflicts
+  # - remoteRefs from the template are emitted before any repo-level remoteRefs
+  #
+  # Use additional templates when different repo types need different auth or secret shapes,
+  # for example SSH-based GitLab access, GitHub App auth, or OCI Helm repositories.
+  gitlabHttps:
+    refreshInterval: ""
+    secretStoreRef: {}
+    secretData:
+      type: git
+      insecure: "false"
+      enableOCI: "false"
+      forceHttpBasicAuth: "true"
+    remoteRefs:
+      username:
+        key: shared/gitlab/repository-creds
+        property: username
+      password:
+        key: shared/gitlab/repository-creds
+        property: token
+
+repoRegistrations:
+  # A repo registration is one concrete Argo CD repository entry for this instance.
+  #
+  # Fields:
+  # - url: the repository URL Argo CD should register.
+  # - template: the repoTemplates key to inherit common secret wiring from.
+  # - targetName: optional override for the generated Kubernetes Secret name.
+  # - secretData: optional per-repository static secret fields merged over the template.
+  # - remoteRefs: optional per-repository credential refs appended to the template refs.
+  #
+  # Inheritance model:
+  # - secretStoreRef comes from externalSecrets.secretStoreRef, then template override.
+  # - secretData starts with the template values, then repo-level secretData overrides matching keys.
+  # - remoteRefs from the template are included first, then any repo-level remoteRefs are added.
+  #
+  # Example:
+  # corpPlatformApps:
+  #   url: https://gitlab.corp.example.com/platform/apps.git
+  #   template: gitlabHttps
+  corpPlatformApps:
+    url: https://gitlab.corp.example.com/platform/apps.git
+    template: gitlabHttps
+  corpSharedCharts:
+    url: https://gitlab.corp.example.com/platform/charts.git
+    template: gitlabHttps
+  corpPaymentsApps:
+    url: https://gitlab.corp.example.com/payments/apps.git
+    template: gitlabHttps
+  corpObservabilityApps:
+    url: https://gitlab.corp.example.com/observability/apps.git
+    template: gitlabHttps
+
+clusters:
+  # clusters is a chart-local inventory of Argo CD destination clusters for this instance.
+  # The labels below are not read from a live cluster object or CRD. They exist only in values
+  # and are matched against organizations.<name>.clusterSelector.
+  corp-dev-01:
+    name: corp-dev-01
+    labels:
+      environment: dev
+      region: east
+      platform: central
+  corp-dev-02:
+    name: corp-dev-02
+    labels:
+      environment: dev
+      region: west
+      platform: central
+  corp-qa-01:
+    name: corp-qa-01
+    labels:
+      environment: qa
+      region: east
+      platform: central
+  corp-stage-01:
+    name: corp-stage-01
+    labels:
+      environment: stage
+      region: east
+      platform: central
+  corp-prod-01:
+    name: corp-prod-01
+    labels:
+      environment: prod
+      region: east
+      platform: central
+  corp-prod-02:
+    name: corp-prod-02
+    labels:
+      environment: prod
+      region: west
+      platform: central
+  corp-prod-03:
+    name: corp-prod-03
+    labels:
+      environment: prod
+      region: eu
+      platform: central
+
+organizations:
+  platform:
+    description: Shared platform services deployed across central production clusters.
+    # rules is a dictionary of named cluster-selection rules. Each matching rule contributes
+    # its namespaces to the generated AppProject destinations for that cluster.
+    rules:
+      prod:
+        selector:
+          environment: prod
+        namespaces:
+          - platform-system
+          - ingress-system
+          - cert-manager
+    sourceRepoRefs:
+      - corpPlatformApps
+      - corpSharedCharts
+    namespaceResourceWhitelist:
+      - group: "*"
+        kind: "*"
+    clusterResourceWhitelist:
+      - group: "*"
+        kind: Namespace
+      - group: apiextensions.k8s.io
+        kind: CustomResourceDefinition
+    namespaceResourceBlacklist:
+      - group: cilium.io
+        kind: CiliumNetworkPolicy
+    roles:
+      - name: read-only
+        description: Read-only access to the platform project.
+        groups:
+          - platform:viewers
+        policies:
+          - p, proj:platform:read-only, applications, get, platform/*, allow
+      - name: deployer
+        description: Sync access for platform operators.
+        groups:
+          - platform:deployers
+        policies:
+          - p, proj:platform:deployer, applications, sync, platform/*, allow
+
+  observability:
+    description: Shared observability stack deployed to all central non-dev clusters.
+    rules:
+      prod:
+        selector:
+          environment: prod
+        namespaces:
+          - observability
+          - logging
+    sourceRepoRefs:
+      - corpObservabilityApps
+      - corpSharedCharts
+    namespaceResourceWhitelist:
+      - group: "*"
+        kind: "*"
+    clusterResourceWhitelist:
+      - group: "*"
+        kind: Namespace
+    namespaceResourceBlacklist:
+      - group: cilium.io
+        kind: CiliumNetworkPolicy
+    roles:
+      - name: read-only
+        description: Read-only access to the observability project.
+        groups:
+          - observability:viewers
+        policies:
+          - p, proj:observability:read-only, applications, get, observability/*, allow
+      - name: deployer
+        description: Sync access for observability operators.
+        groups:
+          - observability:deployers
+        policies:
+          - p, proj:observability:deployer, applications, sync, observability/*, allow
+
+  payments:
+    description: Payments services deployed to central production clusters.
+    # The matching namespaces from all rules are unioned for each cluster.
+    #
+    # Example outcome for this sample:
+    # - corp-prod-01 -> payments-system, payments-apps
+    # - corp-prod-02 -> payments-system, payments-apps
+    # - corp-prod-03 -> payments-system, payments-apps, payments-eu
+    rules:
+      prod:
+        selector:
+          environment: prod
+        namespaces:
+          - payments-system
+          - payments-apps
+      eu:
+        selector:
+          environment: prod
+          region: eu
+        namespaces:
+          - payments-eu
+    sourceRepoRefs:
+      - corpPaymentsApps
+      - corpSharedCharts
+    namespaceResourceWhitelist:
+      - group: "*"
+        kind: "*"
+    clusterResourceWhitelist:
+      - group: "*"
+        kind: Namespace
+    namespaceResourceBlacklist:
+      - group: cilium.io
+        kind: CiliumNetworkPolicy
+    roles:
+      - name: read-only
+        description: Read-only access to the payments project.
+        groups:
+          - payments:viewers
+        policies:
+          - p, proj:payments:read-only, applications, get, payments/*, allow
+      - name: deployer
+        description: Sync access for payments operators.
+        groups:
+          - payments:deployers
+        policies:
+          - p, proj:payments:deployer, applications, sync, payments/*, allow

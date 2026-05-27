@@ -1,0 +1,117 @@
+{{- $root := . -}}
+{{- $namespace := required "instance.namespace is required" .Values.instance.namespace -}}
+{{- range $orgName, $org := .Values.organizations }}
+{{- $hasClusters := false -}}
+{{- if $org.rules }}
+  {{- range $clusterName, $cluster := $root.Values.clusters }}
+    {{- range $ruleName, $rule := $org.rules }}
+      {{- if eq (include "argocd-admin.matchLabels" (dict "labels" $cluster.labels "selector" $rule.selector)) "true" }}
+        {{- $hasClusters = true -}}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- else }}
+  {{- range $clusterName, $cluster := $root.Values.clusters }}
+    {{- if eq (include "argocd-admin.matchLabels" (dict "labels" $cluster.labels "selector" $org.clusterSelector)) "true" }}
+      {{- $hasClusters = true -}}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if $hasClusters }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ include "argocd-admin.projectName" (dict "root" $root "orgName" $orgName) }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "argocd-admin.labels" $root | nindent 4 }}
+    argocd-admin.io/instance: {{ default $root.Release.Namespace $root.Values.instance.name }}
+    argocd-admin.io/organization: {{ $orgName }}
+spec:
+  description: {{ default (printf "Generated project for %s" $orgName) $org.description | quote }}
+  sourceRepos:
+    {{- range $repoRef := default (list) $org.sourceRepoRefs }}
+    {{- $repo := get $root.Values.repoRegistrations $repoRef -}}
+    {{- if not $repo }}
+    {{- fail (printf "organizations.%s.sourceRepoRefs references missing repoRegistration %q" $orgName $repoRef) }}
+    {{- end }}
+    - {{ $repo.url | quote }}
+    {{- end }}
+    {{- range $repo := default (list) $org.sourceRepos }}
+    - {{ $repo | quote }}
+    {{- end }}
+  destinations:
+    {{- if $org.rules }}
+    {{- range $clusterName, $cluster := $root.Values.clusters }}
+    {{- $destinationName := default $clusterName $cluster.name -}}
+    {{- $matchedNamespaces := dict -}}
+    {{- range $ruleName, $rule := $org.rules }}
+    {{- if eq (include "argocd-admin.matchLabels" (dict "labels" $cluster.labels "selector" $rule.selector)) "true" }}
+    {{- range $namespace := default (list "*") $rule.namespaces }}
+    {{- $_ := set $matchedNamespaces $namespace true -}}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- range $namespace, $_ := $matchedNamespaces }}
+    - namespace: {{ $namespace | quote }}
+      name: {{ $destinationName | quote }}
+    {{- end }}
+    {{- end }}
+    {{- else }}
+    {{- range $clusterName, $cluster := $root.Values.clusters }}
+    {{- if eq (include "argocd-admin.matchLabels" (dict "labels" $cluster.labels "selector" $org.clusterSelector)) "true" }}
+    {{- $clusterNamespaces := get (default (dict) $org.destinationNamespacesByCluster) $clusterName -}}
+    {{- $namespaces := default (default (list "*") $org.destinationNamespaces) $clusterNamespaces -}}
+    {{- $destinationName := default $clusterName $cluster.name -}}
+    {{- range $namespace := $namespaces }}
+    - namespace: {{ $namespace | quote }}
+      name: {{ $destinationName | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+  clusterResourceWhitelist:
+    {{- if $org.clusterResourceWhitelist }}
+    {{- toYaml $org.clusterResourceWhitelist | nindent 4 }}
+    {{- else }}
+    - group: "*"
+      kind: "*"
+    {{- end }}
+  namespaceResourceWhitelist:
+    {{- if $org.namespaceResourceWhitelist }}
+    {{- toYaml $org.namespaceResourceWhitelist | nindent 4 }}
+    {{- else }}
+    - group: "*"
+      kind: "*"
+    {{- end }}
+  {{- with $org.clusterResourceBlacklist }}
+  clusterResourceBlacklist:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $org.namespaceResourceBlacklist }}
+  namespaceResourceBlacklist:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $org.sourceNamespaces }}
+  sourceNamespaces:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $org.orphanedResources }}
+  orphanedResources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $org.signatureKeys }}
+  signatureKeys:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $org.syncWindows }}
+  syncWindows:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $org.roles }}
+  roles:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}
