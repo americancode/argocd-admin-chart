@@ -32,6 +32,21 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if $matched }}true{{ else }}false{{ end -}}
 {{- end -}}
 
+{{- define "argocd-admin.ruleMatchesCluster" -}}
+{{- $clusterName := .clusterName -}}
+{{- $cluster := default (dict) .cluster -}}
+{{- $rule := default (dict) .rule -}}
+{{- if $rule.all -}}
+true
+{{- else if hasKey (default (dict) $rule.clusters) $clusterName -}}
+{{- if get (default (dict) $rule.clusters) $clusterName -}}true{{ else }}false{{ end -}}
+{{- else if $rule.selector -}}
+{{- include "argocd-admin.matchLabels" (dict "labels" $cluster.labels "selector" $rule.selector) -}}
+{{- else -}}
+false
+{{- end -}}
+{{- end -}}
+
 {{- define "argocd-admin.projectName" -}}
 {{- $root := .root -}}
 {{- $orgName := .orgName -}}

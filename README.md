@@ -38,6 +38,8 @@ This keeps the project model map-shaped where possible:
 - `organizations` is a dictionary keyed by org name
 - `rules` is a dictionary keyed by rule name
 - `selector` is a dictionary of required cluster label matches
+- `clusters` is a dictionary of explicit cluster-name matches
+- `all: true` matches every cluster in the current values file
 - `namespaces` remains a list because order is unimportant but multiplicity is real
 
 The chart emits `spec.destinations[].name` by default, not `server`. If omitted, the cluster inventory key is used as the destination name.
@@ -147,6 +149,11 @@ organizations:
           region: eu
         namespaces:
           - platform-eu
+      tools:
+        clusters:
+          corp-prod-03: true
+        namespaces:
+          - platform-tools
     sourceRepoRefs:
       - corpPlatformApps
     namespaceResourceBlacklist:

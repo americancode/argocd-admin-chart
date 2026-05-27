@@ -5,7 +5,7 @@
 {{- if $org.rules }}
   {{- range $clusterName, $cluster := $root.Values.clusters }}
     {{- range $ruleName, $rule := $org.rules }}
-      {{- if eq (include "argocd-admin.matchLabels" (dict "labels" $cluster.labels "selector" $rule.selector)) "true" }}
+      {{- if eq (include "argocd-admin.ruleMatchesCluster" (dict "clusterName" $clusterName "cluster" $cluster "rule" $rule)) "true" }}
         {{- $hasClusters = true -}}
       {{- end }}
     {{- end }}
@@ -47,7 +47,7 @@ spec:
     {{- $destinationName := default $clusterName $cluster.name -}}
     {{- $matchedNamespaces := dict -}}
     {{- range $ruleName, $rule := $org.rules }}
-    {{- if eq (include "argocd-admin.matchLabels" (dict "labels" $cluster.labels "selector" $rule.selector)) "true" }}
+    {{- if eq (include "argocd-admin.ruleMatchesCluster" (dict "clusterName" $clusterName "cluster" $cluster "rule" $rule)) "true" }}
     {{- range $namespace := default (list "*") $rule.namespaces }}
     {{- $_ := set $matchedNamespaces $namespace true -}}
     {{- end }}

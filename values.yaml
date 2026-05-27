@@ -143,6 +143,10 @@ organizations:
     description: Shared platform services deployed across central production clusters.
     # rules is a dictionary of named cluster-selection rules. Each matching rule contributes
     # its namespaces to the generated AppProject destinations for that cluster.
+    # Match modes:
+    # - selector: match clusters by chart-local labels
+    # - clusters: bind directly to one or more named clusters from the top-level clusters map
+    # - all: true to match every cluster in this values file
     rules:
       prod:
         selector:
@@ -182,9 +186,8 @@ organizations:
   observability:
     description: Shared observability stack deployed to all central non-dev clusters.
     rules:
-      prod:
-        selector:
-          environment: prod
+      all:
+        all: true
         namespaces:
           - observability
           - logging
@@ -235,6 +238,11 @@ organizations:
           region: eu
         namespaces:
           - payments-eu
+      primary:
+        clusters:
+          corp-prod-01: true
+        namespaces:
+          - payments-primary
     sourceRepoRefs:
       - corpPaymentsApps
       - corpSharedCharts
